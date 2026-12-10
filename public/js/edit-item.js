@@ -2,9 +2,20 @@ document.addEventListener("DOMContentLoaded", () => {
   const categorySelect = document.getElementById("categorySelect");
   const photocardForm = document.getElementById("photocardForm");
   const albumForm = document.getElementById("albumForm");
+  const dollForm = document.getElementById("dollForm")
 
   const albumBrowserSection = document.getElementById("albumBrowserSection");
   const photocardBrowserSection = document.getElementById("photocardBrowserSection");
+  const dollBrowserSection = document.getElementById("dollBrowserSection");
+
+  const drawer = document.getElementById("editDrawer");
+  const drawerCloseBtn = document.getElementById("drawerClose");
+  const unsavedDialog = document.getElementById("unsavedDialog");
+
+  let activeForm = null;      // the form currently open in the drawer
+  let cleanSnapshot = null;   // what that form looked like when it opened
+  let afterSave = null;       // what to do once a "save, then continue" finishes
+  let shownCategory = "";     // category the dropdown was last allowed to show
 
   const imageInput = albumForm.querySelector('[name="image_front"]');
 
@@ -17,14 +28,25 @@ document.addEventListener("DOMContentLoaded", () => {
   // Category change
   // -------------------------
   categorySelect.addEventListener("change", () => {
-    currentCategory = categorySelect.value;
-    currentItemId = null;
-    hideAllForms();
-    clearAlbumSelection();
-    clearPhotocardSelection();
+    const wanted = categorySelect.value;
+
+    // with unsaved edits open, snap the dropdown back until they've decided
+    if (isDirty()) categorySelect.value = shownCategory;
+
+    guardUnsaved(() => {
+      categorySelect.value = wanted;
+      shownCategory = wanted;
+      switchCategory(wanted);
+    });
+  });
+
+  function switchCategory(category) {
+    currentCategory = category;
+    closeDrawer();
 
     albumBrowserSection.classList.add("hidden");
     photocardBrowserSection.classList.add("hidden");
+    dollBrowserSection.classList.add("hidden");
 
     if (currentCategory === "album") {
       albumBrowserSection.classList.remove("hidden");
@@ -35,7 +57,12 @@ document.addEventListener("DOMContentLoaded", () => {
       photocardBrowserSection.classList.remove("hidden");
       loadPhotocardPicker();
     }
-  });
+
+    if (currentCategory === "doll") {
+      dollBrowserSection.classList.remove("hidden");
+      loadDollPicker();
+    }
+  }
 
   // -------------------------
   // Helper to load item data into a form
@@ -48,7 +75,7 @@ document.addEventListener("DOMContentLoaded", () => {
       })
       .then(data => {
         mapDataFn(form, data);
-        form.classList.remove("hidden");
+        openDrawer(form);
       })
       .catch(err => console.error("Failed to load item data:", err));
   }
@@ -95,19 +122,200 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
+  function mapDollData(form, doll) {
+    setFormValues(form, {
+      brand: doll.brand,
+      character: doll.character,
+      generation: doll.generation,
+      doll_type: doll.doll_type,
+      release_year: doll.release_year,
+      hair_type: doll.hair_type,
+      skin_color: doll.skin_color,
+      body_type: doll.body_type,
+      accessory_completion: doll.accessory_completion,
+      boxed: !!doll.boxed,
+      purchase_location: doll.purchase_location,
+      est_marketprice: doll.est_marketprice,
+      image_front_url: doll.image_front_url,
+      notes: doll.notes
+    });
+  }
+
+  // -------------------------
+  // Edit drawer: opens beside the list, closes (and clears) after saving
+  // -------------------------
+  function openDrawer(form) {
+    hideAllForms();
+
+    // a file picked for the previous item must not carry over to this one
+    form.querySelectorAll('input[type="file"]').forEach(input => { input.value = ""; });
+
+    form.classList.remove("hidden");
+    drawer.classList.add("open");
+    drawer.setAttribute("aria-hidden", "false");
+    document.body.classList.add("drawer-open");
+    drawer.scrollTop = 0;
+
+    activeForm = form;
+    cleanSnapshot = takeSnapshot(form);
+  }
+
+  function closeDrawer() {
+    drawer.classList.remove("open");
+    drawer.setAttribute("aria-hidden", "true");
+    document.body.classList.remove("drawer-open");
+    hideAllForms();
+    clearAlbumSelection();
+    clearPhotocardSelection();
+    clearDollSelection();
+    currentItemId = null;
+    activeForm = null;
+    cleanSnapshot = null;
+  }
+
+  // -------------------------
+  // Unsaved changes: anything that would throw away an edit asks first
+  // -------------------------
+  function takeSnapshot(form) {
+    // text, selects and checkboxes (files are checked separately)
+    return JSON.stringify([...new FormData(form).entries()].filter(([, v]) => typeof v === "string"));
+  }
+
+  function isDirty() {
+    if (!activeForm) return false;
+    const pickedFile = [...activeForm.querySelectorAll('input[type="file"]')].some(i => i.files.length > 0);
+    return pickedFile || takeSnapshot(activeForm) !== cleanSnapshot;
+  }
+
+  function askUnsaved() {
+    if (unsavedDialog.open) return Promise.resolve("stay");
+
+    return new Promise(resolve => {
+      unsavedDialog.querySelector('[data-choice="save"]').onclick = () => {
+        unsavedDialog.close();
+        resolve("save");
+      };
+      unsavedDialog.querySelector('[data-choice="discard"]').onclick = () => {
+        unsavedDialog.close();
+        resolve("discard");
+      };
+      // Cancel button, or Escape: close the dialog and stay where you are
+      unsavedDialog.querySelector('[data-choice="stay"]').onclick = () => unsavedDialog.close();
+      unsavedDialog.addEventListener("close", () => resolve("stay"), { once: true });
+      unsavedDialog.showModal();
+    });
+  }
+
+  // runs `proceed` right away if there's nothing unsaved, otherwise asks first
+  function guardUnsaved(proceed) {
+    if (!isDirty()) {
+      proceed();
+      return;
+    }
+
+    askUnsaved().then(choice => {
+      if (choice === "discard") {
+        proceed();
+        return;
+      }
+
+      if (choice === "save") {
+        // a required field is empty: stay here and show which one
+        if (!activeForm.reportValidity()) return;
+
+        afterSave = proceed;
+        activeForm.requestSubmit();
+      }
+    });
+  }
+
+  // the submit handlers pick up the pending "then continue" action
+  function takeAfterSave() {
+    const next = afterSave;
+    afterSave = null;
+    return next;
+  }
+
+  async function finishSave(refreshFn, message, next) {
+    closeDrawer();
+    await refreshFn();
+    showToast(message);
+    if (next) next();
+  }
+
+  drawerCloseBtn.addEventListener("click", () => guardUnsaved(closeDrawer));
+
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape" && drawer.classList.contains("open") && !unsavedDialog.open) {
+      guardUnsaved(closeDrawer);
+    }
+  });
+
+  // leaving or reloading the page with unsaved edits gets the browser's own warning
+  window.addEventListener("beforeunload", e => {
+    if (isDirty()) {
+      e.preventDefault();
+      e.returnValue = "";
+    }
+  });
+
+  // small message at the bottom-left (replaces the alert pop-ups)
+  function showToast(message, isError = false) {
+    let toast = document.getElementById("toast");
+    if (!toast) {
+      toast = document.createElement("div");
+      toast.id = "toast";
+      document.body.appendChild(toast);
+    }
+    toast.textContent = message;
+    toast.className = "toast show" + (isError ? " error" : "");
+    clearTimeout(showToast.timer);
+    showToast.timer = setTimeout(() => toast.classList.remove("show"), 3500);
+  }
+
+  // re-fetch after a save so the cards show the new info, keeping your filters as they are
+  function refreshPhotocardPicker() {
+    return fetch("/api/ownedPhotocards").then(r => r.json()).then(cards => {
+      allPhotocardsForPicker = cards;
+      applyPickerFilters();
+    }).catch(err => console.error("Failed to refresh photocards:", err));
+  }
+
+  function refreshAlbumPicker() {
+    return fetch("/api/ownedItems").then(r => r.json()).then(items => {
+      allItemsForPicker = items;
+      applyAlbumPickerFilters();
+    }).catch(err => console.error("Failed to refresh albums:", err));
+  }
+
+  function refreshDollPicker() {
+    return fetch("/api/ownedDolls").then(r => r.json()).then(dolls => {
+      allDollsForPicker = dolls;
+      applyDollPickerFilters();
+    }).catch(err => console.error("Failed to refresh dolls:", err));
+  }
+
   // -------------------------
   // Helper Functions
   // -------------------------
   function hideAllForms() {
     photocardForm.classList.add("hidden");
     albumForm.classList.add("hidden");
+    dollForm.classList.add("hidden");
   }
 
-  function setFormValues(form, values) {
-    for (const [key, val] of Object.entries(values)) {
-      if (form.elements[key]) form.elements[key].value = val;
+function setFormValues(form, values) {
+  for (const [key, val] of Object.entries(values)) {
+    const el = form.elements[key];
+    if (!el) continue;
+
+    if (el.type === "checkbox") {
+      el.checked = !!val;      // 1 → ticked, 0/null → unticked
+    } else {
+      el.value = val;
     }
   }
+}
 
   // -------------------------
   // Photocard browser: search/filter a museum-style grid instead of
@@ -263,15 +471,19 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function selectPhotocardForEdit(id, cardEl) {
-    currentCategory = "photocard";
-    currentItemId = id;
+    guardUnsaved(() => {
+      // the grid may have been redrawn while saving, so find the card again
+      const liveCard = photocardPickerGrid.querySelector(`.picker-card[data-id="${id}"]`) || cardEl;
 
-    clearPhotocardSelection();
-    cardEl.classList.add("selected");
-    selectedPhotocardCard = cardEl;
+      currentCategory = "photocard";
+      currentItemId = id;
 
-    loadItemData(`/api/ownedPhotocards/${id}`, photocardForm, mapPhotocardData);
-    photocardForm.scrollIntoView({ behavior: "smooth", block: "start" });
+      clearPhotocardSelection();
+      liveCard.classList.add("selected");
+      selectedPhotocardCard = liveCard;
+
+      loadItemData(`/api/ownedPhotocards/${id}`, photocardForm, mapPhotocardData);
+    });
   }
 
   pcGroupFilterEl.addEventListener("change", e => {
@@ -436,15 +648,18 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function selectAlbumForEdit(id, cardEl) {
-    currentCategory = "album";
-    currentItemId = id;
+    guardUnsaved(() => {
+      const liveCard = itemPickerGrid.querySelector(`.picker-card[data-id="${id}"]`) || cardEl;
 
-    clearAlbumSelection();
-    cardEl.classList.add("selected");
-    selectedAlbumCard = cardEl;
+      currentCategory = "album";
+      currentItemId = id;
 
-    loadItemData(`/api/ownedItems/${id}`, albumForm, mapAlbumData);
-    albumForm.scrollIntoView({ behavior: "smooth", block: "start" });
+      clearAlbumSelection();
+      liveCard.classList.add("selected");
+      selectedAlbumCard = liveCard;
+
+      loadItemData(`/api/ownedItems/${id}`, albumForm, mapAlbumData);
+    });
   }
 
   itemTypeFilterEl.addEventListener("change", e => {
@@ -472,11 +687,166 @@ document.addEventListener("DOMContentLoaded", () => {
     applyAlbumPickerFilters();
   });
 
+
+  // -------------------------
+  // Doll browser: same idea as the photocard picker above, just against
+  // /api/ownedDolls and the doll fields (much smaller list, but keeps
+  // the interaction consistent between the two categories).
+  // -------------------------
+  let allDollsForPicker = [];
+  let selectedDollCard = null;
+
+  const dollPickerFilterState = {
+    character: "all",
+    brand: "all",
+    nameSearch: ""
+  };
+  let dollPickerIdSearchTerm = "";
+
+  const dollCharacterFilterEl = document.getElementById("editCharacterFilter");
+  const dollIdSearchEl = document.getElementById("editDollIdSearch");
+  const dollBrandFilterEl = document.getElementById("editBrandFilter");
+  const dollNameSearchEl = document.getElementById("editDollNameSearch");
+  const dollPickerGrid = document.getElementById("editDollsGrid");
+
+  function clearDollSelection() {
+    if (selectedDollCard) {
+      selectedDollCard.classList.remove("selected");
+      selectedDollCard = null;
+    }
+  }
+
+  function loadDollPicker() {
+    fetch("/api/ownedDolls")
+      .then(res => res.json())
+      .then(doll => {
+        allDollsForPicker = doll;
+        populateDollPickerFilters();
+        applyDollPickerFilters();
+      })
+      .catch(err => console.error("Failed to load dolls:", err));
+  }
+
+  function populateDollPickerFilters() {
+    dollBrandFilterEl.innerHTML = `<option value="all">All Brands</option>`;
+    dollCharacterFilterEl.innerHTML = `<option value="all">All Characters</option>`;
+
+    const brand = [...new Set(allDollsForPicker.map(i => i.brand).filter(Boolean))].sort();
+    const character = [...new Set(allDollsForPicker.map(i => i.character).filter(Boolean))].sort();
+
+    brand.forEach(g => dollBrandFilterEl.appendChild(new Option(formatLabel(g), g)));
+    character.forEach(r => dollCharacterFilterEl.appendChild(new Option(formatLabel(r), r)));
+  }
+
+  function applyDollPickerFilters() {
+    let filtered = [...allDollsForPicker];
+
+    if (dollPickerFilterState.character !== "all") {
+      filtered = filtered.filter(doll =>
+        doll.character?.toLowerCase() === dollPickerFilterState.character.toLowerCase()
+      );
+    }
+
+    if (dollPickerFilterState.brand !== "all") {
+      filtered = filtered.filter(doll =>
+        doll.brand?.toLowerCase() === dollPickerFilterState.brand.toLowerCase()
+      );
+    }
+
+    if (dollPickerIdSearchTerm !== "") {
+      filtered = filtered.filter(doll => String(doll.id) === dollPickerIdSearchTerm);
+    }
+
+    if (dollPickerFilterState.nameSearch) {
+      const search = dollPickerFilterState.nameSearch;
+      filtered = filtered.filter(doll =>
+        doll.character?.toLowerCase().includes(search) ||
+        doll.brand?.toLowerCase().includes(search)
+      );
+    }
+
+    renderDollPicker(filtered);
+  }
+
+  function renderDollPicker(doll) {
+    dollPickerGrid.innerHTML = "";
+
+    if (doll.length === 0) {
+      dollPickerGrid.innerHTML = `<p class="empty-state">No dolls match your filters.</p>`;
+      return;
+    }
+
+    doll.forEach(doll => {
+      const card = document.createElement("div");
+      card.className = "item-card picker-card";
+      card.dataset.id = doll.id;
+
+      card.innerHTML = `
+        <div class="image-wrapper square">
+          ${doll.image_front_url ? `<img src="${doll.image_front_url}" alt="${doll.character}" class="image">` : ""}
+        </div>
+
+        <div class="main-text">
+          <h3 class="title-text">${doll.character}</h3>
+          <p class="sub-text">${formatLabel(doll.brand)}</p>
+        </div>
+
+        <div class="doll-label">${formatLabel(doll.doll_type) || "Unknown"}</div>
+
+        <div class="picker-id">ID #${doll.id}</div>
+
+        <button type="button" class="picker-select-btn">Edit this doll</button>
+      `;
+
+      card.querySelector(".picker-select-btn").addEventListener("click", () => {
+        selectDollForEdit(doll.id, card);
+      });
+
+      dollPickerGrid.appendChild(card);
+    });
+  }
+
+  function selectDollForEdit(id, cardEl) {
+    guardUnsaved(() => {
+      const liveCard = dollPickerGrid.querySelector(`.picker-card[data-id="${id}"]`) || cardEl;
+
+      currentCategory = "doll";
+      currentItemId = id;
+
+      clearDollSelection();
+      liveCard.classList.add("selected");
+      selectedDollCard = liveCard;
+
+      loadItemData(`/api/ownedDolls/${id}`, dollForm, mapDollData);
+    });
+  }
+
+  dollBrandFilterEl.addEventListener("change", e => {
+    dollPickerFilterState.brand = e.target.value;
+    applyDollPickerFilters();
+  });
+
+  dollCharacterFilterEl.addEventListener("change", e => {
+    dollPickerFilterState.character = e.target.value;
+    applyDollPickerFilters();
+  });
+
+  dollIdSearchEl.addEventListener("input", e => {
+    dollPickerIdSearchTerm = e.target.value.trim();
+    applyDollPickerFilters();
+  });
+
+  dollNameSearchEl.addEventListener("input", e => {
+    dollPickerFilterState.nameSearch = e.target.value.toLowerCase().trim();
+    applyDollPickerFilters();
+  });
+
   // -------------------------
   // Form submission (updates the database with your edits)
   // -------------------------
   photocardForm.addEventListener("submit", async (e) => {
     e.preventDefault();
+    const next = takeAfterSave();
 
     if (!currentItemId) {
       console.error("No photocard selected");
@@ -494,17 +864,19 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!res.ok) {
       const text = await res.text();
       console.error("Server error response:", text);
+      showToast("Photocard update failed - check the server terminal.", true);
       return;
     }
 
     const data = await res.json();
     console.log("Success:", data);
     console.log("Update result:", data);
-    alert("Photocard updated!");
+    await finishSave(refreshPhotocardPicker, "Photocard updated!", next);
   });
 
   albumForm.addEventListener("submit", async (e) => {
     e.preventDefault();
+    const next = takeAfterSave();
 
     if (!currentItemId) {
       console.error("No album selected");
@@ -518,9 +890,45 @@ document.addEventListener("DOMContentLoaded", () => {
       body: formData
     });
 
+    if (!res.ok) {
+      console.error("Server error response:", await res.text());
+      showToast("Album update failed - check the server terminal.", true);
+      return;
+    }
+
     const data = await res.json();
     console.log("Success:", data);
     console.log("Update result:", data);
-    alert("Album updated!");
+    await finishSave(refreshAlbumPicker, "Album updated!", next);
   });
+
+  dollForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const next = takeAfterSave();
+
+    if (!currentItemId) {
+      console.error("No doll selected");
+      return;
+    }
+
+    const formData = new FormData(dollForm);
+
+    const res = await fetch(`/api/ownedDolls/${currentItemId}`, {
+      method: "PUT",
+      body: formData
+    });
+
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      console.error("Server error response:", err);
+      showToast(`Doll update failed: ${err.error || "check the server terminal."}`, true);
+      return;
+    }
+
+    const data = await res.json();
+    console.log("Success:", data);
+    console.log("Update result:", data);
+    await finishSave(refreshDollPicker, "Doll updated!", next);
+  });
+
 });

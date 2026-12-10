@@ -28,7 +28,8 @@
 }
 
 #itemForm,
-#photocardForm {
+#photocardForm,
+#dollForm {
   background: var(--surface);
   border: 1px solid var(--border-soft);
   padding: 2rem;
@@ -44,7 +45,9 @@
 
 #itemForm label:last-of-type,
 #photocardForm label:last-of-type,
+#dollForm label:last-of-type,
 #itemForm button,
+#dollForm button,
 #photocardForm button {
   grid-column: 1 / -1;
 }
@@ -146,7 +149,8 @@ label:has(#categorySelect) {
 
 @media (max-width: 640px) {
   #itemForm,
-  #photocardForm {
+  #photocardForm,
+  #dollForm {
     padding: 1.8rem 1.4rem;
   }
 }

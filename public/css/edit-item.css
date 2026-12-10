@@ -2,6 +2,12 @@
   box-sizing: border-box;
 }
 
+.required {
+  color: var(--accent-strong);
+  font-weight: 700;
+  margin-left: 0.2rem;
+}
+
 .hint {
   font-weight: 400;
   font-size: 0.8rem;
@@ -216,4 +222,199 @@ form textarea {
 .picker-card.selected {
   border-color: var(--accent);
   box-shadow: 0 0 0 2px var(--accent), 0 6px 18px var(--shadow);
+}
+
+/* -------------------------
+   Edit drawer (form opens beside the list instead of below it)
+   ------------------------- */
+body {
+  transition: padding-right 0.25s ease;
+}
+
+.edit-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(480px, 100%);
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  background: var(--surface);
+  border-left: 1px solid var(--border-soft);
+  box-shadow: -8px 0 24px var(--shadow);
+  z-index: 100;
+  transform: translateX(100%);
+  visibility: hidden;
+  /* visibility waits until the slide-out finishes so it doesn't vanish early */
+  transition: transform 0.25s ease, visibility 0s linear 0.25s;
+}
+
+.edit-drawer.open {
+  transform: translateX(0);
+  visibility: visible;
+  transition: transform 0.25s ease;
+}
+
+.drawer-bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 0.75rem 1rem;
+  background: var(--surface-alt);
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.drawer-close {
+  padding: 0.45rem 0.9rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-hover);
+  color: var(--text-primary);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.drawer-close:hover {
+  border-color: var(--accent);
+}
+
+.edit-drawer .admin-card {
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+}
+
+.close-narrow {
+  display: none;
+}
+
+/* wide screens: push the page over so list and form are side by side */
+@media (min-width: 1000px) {
+  body.drawer-open {
+    padding-right: 480px;
+  }
+}
+
+/* narrow screens: the form takes over the whole screen */
+@media (max-width: 999px) {
+  .edit-drawer {
+    width: 100%;
+    border-left: none;
+  }
+  .close-wide {
+    display: none;
+  }
+  .close-narrow {
+    display: inline;
+  }
+  body.drawer-open {
+    overflow: hidden;
+  }
+}
+
+/* small "saved" / error message that replaces the alert pop-ups */
+.toast {
+  position: fixed;
+  left: 1.5rem;
+  bottom: 1.5rem;
+  z-index: 200;
+  padding: 0.7rem 1.1rem;
+  border-radius: 10px;
+  background: var(--surface-hover);
+  border: 1px solid var(--accent);
+  color: var(--text-primary);
+  font-size: 0.9rem;
+  box-shadow: 0 4px 14px var(--shadow);
+  opacity: 0;
+  transform: translateY(8px);
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.toast.show {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.toast.error {
+  border-color: var(--accent-strong);
+}
+
+/* -------------------------
+   "Save changes before continuing?" dialog
+   ------------------------- */
+.confirm-dialog {
+  width: calc(100% - 2rem);
+  max-width: 420px;
+  padding: 1.5rem 1.75rem;
+  border: 1px solid var(--accent);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text-primary);
+  box-shadow: 0 12px 36px var(--shadow);
+}
+
+.confirm-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.6);
+}
+
+.confirm-dialog h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1.15rem;
+}
+
+.confirm-dialog p {
+  margin: 0 0 1.25rem;
+  color: var(--text-secondary);
+  font-size: 0.95rem;
+  line-height: 1.4;
+}
+
+.confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.75rem;
+}
+
+.confirm-actions button {
+  padding: 0.6rem 1.2rem;
+  border-radius: 10px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.confirm-save {
+  border: none;
+  background: var(--accent);
+  color: var(--accent-on-accent);
+}
+
+.confirm-save:hover {
+  background: var(--accent-hover);
+}
+
+.confirm-discard {
+  border: 1px solid var(--border);
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.confirm-discard:hover {
+  border-color: var(--accent);
+}
+
+.confirm-cancel {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.confirm-cancel:hover {
+  color: var(--text-primary);
+  border-color: var(--border);
 }

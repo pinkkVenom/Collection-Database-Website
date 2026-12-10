@@ -5,6 +5,7 @@ document.addEventListener("DOMContentLoaded", () => {
 const overviewGrid = document.getElementById("overviewGrid");
 const itemsGrid = document.getElementById("itemsGrid");
 const photocardsGrid = document.getElementById("photocardsGrid");
+const dollsGrid = document.getElementById("dollsGrid");
 const tabs = document.querySelectorAll(".tab");
 const tabContents = document.querySelectorAll(".tab-content");
 
@@ -23,8 +24,23 @@ const photocardFilterState = {
   nameSearch: ""
 };
 
+const dollFilterState = {
+  brand: "all",
+  nameSearch: ""
+};
+
 let itemIdSearchTerm = "";
 let pcIdSearchTerm = "";
+let dollIdSearchTerm = "";
+
+// escapes user-typed text (notes like "<3", etc.) before it goes into innerHTML
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
 
 // -------------------------
 // formatLabel / getRarityClass / buildPhotocardLabel now live in
@@ -39,13 +55,15 @@ function formatRarity(tier) {
 //gets all data at once
 // -------------------------
 async function loadData() {
-  const [itemsRes, pcsRes] = await Promise.all([
+  const [itemsRes, pcsRes, dollsRes] = await Promise.all([
     fetch("/api/ownedItems"),
-    fetch("/api/ownedPhotocards")
+    fetch("/api/ownedPhotocards"),
+    fetch("/api/ownedDolls")
   ]);
 
   allItems = await itemsRes.json();
   allPhotocards = await pcsRes.json();
+  allDolls = await dollsRes.json();
 
   populateItemFilters();
   populatePhotocardFilters();
@@ -65,6 +83,7 @@ function renderInitialTab() {
   overviewGrid.innerHTML = "";
   itemsGrid.innerHTML = "";
   photocardsGrid.innerHTML = "";
+  dollsGrid.innerHTML = "";
 
   if (tabId === "overviewTab") {
     renderOverview();
@@ -76,6 +95,10 @@ function renderInitialTab() {
 
   if (tabId === "photocardsTab") {
     applyPhotocardFilters();
+  }
+
+  if (tabId === "dollsTab") {
+    applyDollFilters();
   }
 }
 
@@ -113,8 +136,8 @@ function renderOverview() {
   const grid = document.getElementById("overviewGrid");
   grid.innerHTML = "";
 
-  // Combine albums and photocards
-  const combined = [...allItems, ...allPhotocards];
+  // Combine albums, photocards and dolls
+  const combined = [...allItems, ...allPhotocards, ...allDolls];
     
   if (combined.length === 0) return;
 
@@ -134,6 +157,17 @@ function renderOverview() {
         <div class="main-text">
             <h3 class="title-text">${item.item_name}</h3>
             <p class="sub-text">${item.artist_name}</p>
+        </div>
+      `;
+    } else if (item.character) {
+      // Doll
+      card.innerHTML = `
+        <div class="image-wrapper">
+            ${item.image_front_url ? `<img src="${escapeHtml(item.image_front_url)}" alt="${escapeHtml(item.character)}" class="image">` : ""}
+        </div>
+        <div class="main-text">
+            <h3 class="title-text">${escapeHtml(item.character)}</h3>
+            <p class="sub-text">${escapeHtml(formatLabel(item.brand))}</p>
         </div>
       `;
     } else if (item.member) {
@@ -524,4 +558,107 @@ function applyPhotocardFilters() {
   }
 
   renderPhotocards(filtered);
+}
+
+// -------------------------
+//dolls: data, cards, filters
+// -------------------------
+let allDolls = [];
+
+function renderDolls(dolls) {
+  const grid = document.getElementById("dollsGrid");
+  grid.innerHTML = "";
+
+  if (dolls.length === 0) {
+    grid.innerHTML = `<p class="empty-state">No dolls found.</p>`;
+    return;
+  }
+
+  dolls.forEach(doll => {
+    const card = document.createElement("div");
+    card.className = "item-card";
+
+    let cardHTML = `
+      <div class="image-wrapper">
+        ${doll.image_front_url ? `<img src="${escapeHtml(doll.image_front_url)}" alt="${escapeHtml(doll.character)}" class="image">` : ""}
+      </div>
+
+      <div class="main-text">
+        <h3 class="title-text">${escapeHtml(doll.character)}</h3>
+        <p class="sub-text">${escapeHtml(formatLabel(doll.brand))}</p>
+      </div>
+
+      <div class="text-meta">
+        <div><span>Generation</span><span>${escapeHtml(doll.generation) || "Unknown"}</span></div>
+        <div><span>Doll Type</span><span>${escapeHtml(doll.doll_type) || "Unknown"}</span></div>
+        <div><span>Release Year</span><span>${escapeHtml(doll.release_year) || "Unknown"}</span></div>
+        <div><span>Hair Type</span><span>${escapeHtml(formatLabel(doll.hair_type)) || "Unknown"}</span></div>
+        <div><span>Skin Color</span><span>${escapeHtml(doll.skin_color) || "Unknown"}</span></div>
+        <div><span>Body Type</span><span>${escapeHtml(formatLabel(doll.body_type)) || "Unknown"}</span></div>
+        <div><span>Accessories</span><span>${escapeHtml(formatLabel(doll.accessory_completion)) || "Unknown"}</span></div>
+        <div><span>In Box</span><span>${doll.boxed ? "Yes" : "No"}</span></div>
+        <div><span>Purchase Location</span><span>${escapeHtml(doll.purchase_location) || "Unknown"}</span></div>
+        <div><span>Estimated Market Price</span><span>${escapeHtml(doll.est_marketprice) || "Unknown"}</span></div>
+        <div><span>ID</span><span>${doll.id}</span></div>
+      </div>
+    `;
+
+    // Notes only render if meaningful
+    if (doll.notes && doll.notes.trim() !== "") {
+      cardHTML += `
+        <div class="notes">
+          <strong>Notes:</strong> ${escapeHtml(doll.notes)}
+        </div>
+      `;
+    }
+
+    card.innerHTML = cardHTML;
+    grid.appendChild(card);
+  });
+}
+
+document.getElementById("dollTypeFilter").addEventListener("change", e => {
+  dollFilterState.brand = e.target.value;
+  applyDollFilters();
+});
+
+document.getElementById("dollIdSearch").addEventListener("input", e => {
+  dollIdSearchTerm = e.target.value.trim();
+  applyDollFilters();
+});
+
+document.getElementById("dollNameSearch").addEventListener("input", e => {
+  dollFilterState.nameSearch = e.target.value.toLowerCase().trim();
+  applyDollFilters();
+});
+
+function applyDollFilters() {
+  let filtered = [...allDolls];
+
+  if (dollFilterState.brand !== "all") {
+    filtered = filtered.filter(doll =>
+      doll.brand?.toLowerCase() === dollFilterState.brand.toLowerCase()
+    );
+  }
+
+  if (dollIdSearchTerm !== "") {
+    dollFilterState.brand = "all";
+    document.getElementById("dollTypeFilter").value = "all";
+    filtered = [...allDolls].filter(doll =>
+      String(doll.id) === dollIdSearchTerm
+    );
+  }
+
+  if (dollFilterState.nameSearch) {
+    const search = dollFilterState.nameSearch;
+
+    filtered = filtered.filter(doll =>
+      doll.character?.toLowerCase().includes(search) ||
+      doll.doll_type?.toLowerCase().includes(search) ||
+      doll.generation?.toLowerCase().includes(search) ||
+      formatLabel(doll.brand).toLowerCase().includes(search)
+    );
+  }
+
+  renderDolls(filtered);
 }

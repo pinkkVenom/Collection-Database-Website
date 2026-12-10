@@ -41,7 +41,11 @@ const storage = multer.diskStorage({
     // ALBUMS
     folder = `public/images/${artist}/albums`;
 
-  } else {
+  } else if (req.body.character){
+    //DOLLS
+    folder = `public/images/dolls/${sanitizeForFilename(req.body.brand) || "unknown"}`;
+  } 
+    else {
 
     // PHOTOCARDS
     if (file.fieldname === "image_front") {
@@ -69,7 +73,18 @@ const storage = multer.diskStorage({
 
       cb(null, `${safeItem}${ext}`);
 
-    } else {
+    } else if (req.body.character){
+      // Doll naming
+      const safeDoll = [
+        sanitizeForFilename(req.body.character) || "unknown",
+        sanitizeForFilename(req.body.generation),
+        sanitizeForFilename(req.body.doll_type),
+        sanitizeForFilename(req.body.release_year)
+      ].filter(Boolean).join("_");
+
+      cb(null, `${safeDoll}${ext}`);
+    }
+    else {
 
       // Photocard naming
       const safeMember = sanitizeForFilename(req.body.member) || "unknown";
@@ -128,6 +143,10 @@ app.use(express.static("public"));
 // -------------------------
 function requireAdmin(req, res, next) {
   if (!req.session.adminId) {
+    // fetch() calls to the API get a clear 401; page visits get sent to login
+    if (req.originalUrl.startsWith("/api/")) {
+      return res.status(401).json({ error: "Admin login required" });
+    }
     return res.redirect("/login.html");
   }
   console.log("Session:", req.session);
@@ -214,6 +233,42 @@ app.post(
   );
 });
 
+app.post(
+  "/api/ownedDolls",
+  requireAdmin,
+  upload.single("image_front"),
+  (req, res) => {
+  const {
+    brand, character, generation, doll_type,
+    release_year, hair_type, skin_color, body_type, accessory_completion, purchase_location, est_marketprice, notes
+  } = req.body;
+
+  // unchecked checkboxes send nothing; checked ones send "on"
+  const boxed = req.body.boxed ? 1 : 0;
+
+  const frontPath = req.file
+    ? req.file.path.replace("public", "").replace(/\\/g, "/")
+    : null;
+
+  db.run(
+    `
+    INSERT INTO ownedDolls
+    (brand, character, generation, doll_type, release_year, hair_type, skin_color, body_type,
+    accessory_completion, boxed, purchase_location, est_marketprice, image_front_url, notes)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `,
+    [brand, character, generation, doll_type, release_year, hair_type,
+     skin_color, body_type, accessory_completion, boxed, purchase_location, est_marketprice, frontPath, notes],
+    (err) => {
+      if (err) {
+        console.error("Doll insert failed:", err.message);
+        return res.status(500).json({ success: false, error: err.message });
+      }
+      res.json({ success: true });
+    }
+  );
+});
+
 
 // -------------------------
 //API to read items from database
@@ -227,6 +282,12 @@ app.get("/api/ownedItems", (req, res) => {
 });
 app.get("/api/ownedPhotocards", (req, res) => {
   db.all("SELECT * FROM ownedPhotocards ORDER BY artist_name, member COLLATE NOCASE", [], (err, rows) => {
+    if (err) return res.status(500).json({ error: err.message });
+    res.json(rows);
+  });
+});
+app.get("/api/ownedDolls", (req, res) => {
+  db.all("SELECT * FROM ownedDolls ORDER BY character COLLATE NOCASE", [], (err, rows) => {
     if (err) return res.status(500).json({ error: err.message });
     res.json(rows);
   });
@@ -266,6 +327,18 @@ app.get("/api/ownedItems/:id", requireAdmin, (req, res) => {
 });
 
 // -------------------------
+// Get a single doll by ID (must be before the "all items" route)
+// -------------------------
+app.get("/api/ownedDolls/:id", requireAdmin, (req, res) => {
+  const { id } = req.params;
+  db.get("SELECT * FROM ownedDolls WHERE id = ?", [id], (err, row) => {
+    if (err) return res.status(500).json({ error: err.message });
+    if (!row) return res.status(404).json({ error: "Doll not found" });
+    res.json(row);
+  });
+});
+
+// -------------------------
 //Orders photocards by artists name
 //finds null values in database table, replaces those values on the website ONLY with filler title "unknown"
 // -------------------------
@@ -294,7 +367,7 @@ app.get("/api/ownedPhotocards", requireAdmin, (req, res) => {
 // -------------------------
 // Update photocard (for admin edit)
 // -------------------------
-app.put("/api/ownedPhotocards/:id", upload.fields([
+app.put("/api/ownedPhotocards/:id", requireAdmin, upload.fields([
   { name: "image_front" },
   { name: "image_back" }
 ]), (req, res) => {
@@ -412,6 +485,7 @@ db.get(
 // -------------------------
 app.put(
   "/api/ownedItems/:id",
+  requireAdmin,
   upload.single("image_front"),
   (req, res) => {
 
@@ -474,6 +548,86 @@ const imagePath = file
   }
 );
 
+// -------------------------
+// Dolls update (for admin edit)
+// -------------------------
+app.put(
+  "/api/ownedDolls/:id",
+  requireAdmin,
+  upload.single("image_front"),
+  (req, res) => {
+
+    const { id } = req.params;
+
+    // brand, character and generation can never be blank (the database only
+    // blocks NULL, not empty text or spaces, so check here too)
+    const missing = ["brand", "character", "generation"].filter(
+      field => !String(req.body[field] ?? "").trim()
+    );
+    if (missing.length > 0) {
+      // multer already saved any uploaded image, so remove it again
+      if (req.file) fs.unlink(req.file.path, () => {});
+      return res.status(400).json({ error: `Required: ${missing.join(", ")}` });
+    }
+
+    db.get("SELECT * FROM ownedDolls WHERE id = ?", [id], (err, existing) => {
+      if (err) return res.status(500).json({ error: err.message });
+      if (!existing) return res.status(404).json({ error: "Doll not found" });
+
+const file = req.file;
+const imagePath = file
+  ? file.path.replace("public", "").replace(/\\/g, "/")
+  : existing.image_front_url;
+
+      db.run(
+        `
+        UPDATE ownedDolls
+        SET
+          brand = ?,
+          character = ?,
+          generation = ?,
+          doll_type = ?,
+          release_year = ?,
+          hair_type = ?,
+          skin_color = ?,
+          body_type = ?,
+          accessory_completion = ?,
+          boxed = ?,
+          purchase_location = ?,
+          est_marketprice = ?,
+          image_front_url = ?,
+          notes = ?
+        WHERE id = ?
+        `,
+        [
+          req.body.brand,
+          req.body.character,
+          req.body.generation,
+          req.body.doll_type,
+          req.body.release_year,
+          req.body.hair_type,
+          req.body.skin_color,
+          req.body.body_type,
+          req.body.accessory_completion,
+          req.body.boxed ? 1 : 0,
+          req.body.purchase_location,
+          req.body.est_marketprice,
+          imagePath,
+          req.body.notes,
+          id
+        ],
+        function (err) {
+          if (err) {
+            console.error(err);
+            return res.status(500).json({ error: "Update failed" });
+          }
+
+          res.json({ success: true });
+        }
+      );
+    });
+  }
+);
 
 
 // -------------------------

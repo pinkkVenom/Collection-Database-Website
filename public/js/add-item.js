@@ -1,6 +1,7 @@
 document.addEventListener("DOMContentLoaded", () => {
 const categorySelect = document.getElementById("categorySelect");
 const itemForm = document.getElementById("itemForm");
+const dollForm = document.getElementById("dollForm");
 const photocardForm = document.getElementById("photocardForm");
 
 if (!categorySelect) return;
@@ -10,6 +11,7 @@ if (!categorySelect) return;
 function hideAllForms() {
   itemForm.classList.add("hidden");
   photocardForm.classList.add("hidden");
+  dollForm.classList.add("hidden");
 }
 
 categorySelect.addEventListener("change", () => {
@@ -25,6 +27,10 @@ categorySelect.addEventListener("change", () => {
 
   if (currentCategory === "item") {
     itemForm.classList.remove("hidden");
+  }
+
+  if (currentCategory === "doll") {
+    dollForm.classList.remove("hidden");
   }
 });
 
@@ -81,8 +87,31 @@ photocardForm.addEventListener("submit", async (e) => {
 
 });
 
+// -------------------------
+//submit to Dolls API
+// -------------------------
+dollForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+
+  const formData = new FormData(dollForm);
+  try {
+    const response = await fetch("/api/ownedDolls", {
+      method: "POST",
+      body: formData
+    });
+    
+    const result = await response.json();
+    console.log(result);
+    if (!response.ok || !result.success) throw new Error(result.error || "Server error");
+    alert("Doll added successfully!");
+    dollForm.reset();
+
+  } catch (err) {
+
+    console.error(err);
+    alert("Failed to add doll.");
+
+  }
 });
 
-//temp
-//DELETE FROM ownedPhotocards;
-//DELETE FROM sqlite_sequence WHERE name='ownedPhotocards';
+});
