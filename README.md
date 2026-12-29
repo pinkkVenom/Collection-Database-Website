@@ -21,8 +21,7 @@ JavaScript · Node.js · SQLite3
 While cataloging items, I realized I needed more fields to describe them
 accurately. Rather than altering the working database directly, I cloned it
 and built a new version with the additional fields, keeping the original as a
-backup in case the new one had problems. The repo includes dated backups from
-that process. 
+backup in case the new one had problems. 
 
 ## How I used AI
 I used AI tools to help solve coding problems, generate code, and explain what
@@ -39,5 +38,8 @@ Requires [Node.js](https://nodejs.org) to be installed.
 
 1. Clone the repo
 2. Run `npm install`
-3. Run `node server.js`
-4. Open `http://localhost:[port]` in your browser
+3. Copy `sample.db` and rename the copy to `collection.db`
+4. Create a file named `.env` containing `SESSION_SECRET=` followed by a long random string
+5. Run `node set-admin.js` to create your own admin login
+6. Run `node server.js`
+7. Open `http://localhost:3000` in your browser
