@@ -13,6 +13,7 @@ detail. I collect K-pop albums, K-pop photocards, and dolls.
 - Browsable collection of items
 - Admin login with a form to add and edit items (all entries are added manually)
 - SQLite database, run locally on Node.js
+- Over 1000+ items catalogued
 
 ## Tech stack
 JavaScript · Node.js · SQLite3
