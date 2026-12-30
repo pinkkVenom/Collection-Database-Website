@@ -5,6 +5,15 @@ login-protected admin page for adding and editing entries.
 
 **Status:** Actively maintained. I'm adding new content, fixing bugs and optimizing.
 
+## Screenshots
+**Browse and filter the photocard collection**
+
+![Photocards page filtered to show aespa cards](screenshots/photocards.png)
+
+**Add a new item from the admin page**
+
+![Admin form for adding a photocard](screenshots/add-item.png)
+
 ## Why I built it
 I collect as a hobby and wanted one place to keep track of everything in
 detail. I collect K-pop albums, K-pop photocards, and dolls.
@@ -13,7 +22,7 @@ detail. I collect K-pop albums, K-pop photocards, and dolls.
 - Browsable collection of items
 - Admin login with a form to add and edit items (all entries are added manually)
 - SQLite database, run locally on Node.js
-- Over 1000+ items catalogued
+- 1,000+ items catalogued
 
 ## Tech stack
 JavaScript · Node.js · SQLite3
